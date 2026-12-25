@@ -22,16 +22,65 @@
     #reader { width: 100%; overflow: hidden; border-radius: 10px; }
     #status {
       min-height: 48px; margin: 12px 0; padding: 13px;
-      background: #f1f5f9; border-radius: 8px;
-      font-size: 14px; line-height: 1.55; white-space: pre-wrap;
-      overflow-wrap: anywhere;
+      background: #f1f5f9; border-radius: 10px;
+      font-size: 14px; line-height: 1.5; overflow-wrap: anywhere;
     }
     #status.success {
-      background: #eaf7ee; border: 1px solid #9bd2aa; color: #14532d;
-      font-weight: 600;
+      padding: 0;
+      background: transparent;
+      border: 0;
+      color: #263238;
+      font-weight: normal;
     }
     #status.error {
       background: #fff1f1; border: 1px solid #efb0b0; color: #991b1b;
+    }
+    .hasil-card {
+      overflow: hidden; border: 1px solid #b7dfc2; border-radius: 13px;
+      background: #fff; box-shadow: 0 3px 12px #14532d12;
+    }
+    .hasil-header {
+      display: flex; align-items: center; gap: 10px;
+      padding: 14px; background: #eaf7ee; color: #166534;
+    }
+    .hasil-check {
+      display: grid; place-items: center; flex: 0 0 38px; height: 38px;
+      border-radius: 50%; background: #d1fae5; font-size: 23px; font-weight: bold;
+    }
+    .hasil-judul { font-size: 16px; font-weight: 800; letter-spacing: .2px; }
+    .hasil-subjudul { font-size: 11px; margin-top: 2px; color: #39734b; font-weight: normal; }
+    .hasil-body { padding: 14px; }
+    .hasil-nama-label {
+      color: #64748b; font-size: 10px; font-weight: bold;
+      text-transform: uppercase; letter-spacing: .8px;
+    }
+    .hasil-nama {
+      color: #174ea6; font-size: 21px; line-height: 1.25;
+      font-weight: 800; margin: 4px 0 13px; overflow-wrap: anywhere;
+    }
+    .hasil-detail {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 9px;
+    }
+    .hasil-item {
+      min-width: 0; padding: 9px; border-radius: 8px;
+      background: #f5f7fa;
+    }
+    .hasil-item span {
+      display: block; color: #64748b; font-size: 10px; margin-bottom: 3px;
+    }
+    .hasil-item strong {
+      display: block; color: #263238; font-size: 12px;
+      line-height: 1.35; overflow-wrap: anywhere;
+    }
+    .hasil-status {
+      display: inline-block; margin-top: 12px; padding: 6px 11px;
+      border-radius: 20px; background: #dcfce7; color: #166534;
+      font-size: 11px; font-weight: 800;
+    }
+    .hasil-catatan { margin-top: 10px; color: #64748b; font-size: 11px; }
+    @media(max-width:360px) {
+      .hasil-detail { grid-template-columns: 1fr; }
+      .hasil-nama { font-size: 19px; }
     }
     button {
       width: 100%; border: 0; border-radius: 8px; padding: 13px;
@@ -70,6 +119,76 @@
     statusBox.textContent = message;
     statusBox.classList.remove("success", "error");
     if (kind) statusBox.classList.add(kind);
+  }
+
+  function tampilkanHasilBerhasil(result) {
+    const peserta = result.peserta || {};
+    statusBox.replaceChildren();
+    statusBox.classList.remove("error");
+    statusBox.classList.add("success");
+
+    const card = document.createElement("section");
+    card.className = "hasil-card";
+
+    const header = document.createElement("div");
+    header.className = "hasil-header";
+
+    const check = document.createElement("div");
+    check.className = "hasil-check";
+    check.textContent = "✓";
+
+    const titleWrap = document.createElement("div");
+    const title = document.createElement("div");
+    title.className = "hasil-judul";
+    title.textContent = "PRESENSI BERHASIL";
+    const subtitle = document.createElement("div");
+    subtitle.className = "hasil-subjudul";
+    subtitle.textContent = "Identitas peserta berhasil diverifikasi dan dicatat.";
+    titleWrap.append(title, subtitle);
+    header.append(check, titleWrap);
+
+    const body = document.createElement("div");
+    body.className = "hasil-body";
+
+    const label = document.createElement("div");
+    label.className = "hasil-nama-label";
+    label.textContent = "Peserta yang tercatat hadir";
+    const nama = document.createElement("div");
+    nama.className = "hasil-nama";
+    nama.textContent = peserta.nama || "-";
+
+    const detail = document.createElement("div");
+    detail.className = "hasil-detail";
+    const fields = [
+      ["Kelompok", peserta.kelompok || "-"],
+      ["Kriteria", peserta.kriteria || "-"],
+      ["Kegiatan", result.kegiatan || "-"],
+      ["Tanggal", result.tanggal || "-"],
+      ["Waktu tercatat", result.waktu || "-"]
+    ];
+
+    fields.forEach(([fieldName, fieldValue]) => {
+      const item = document.createElement("div");
+      item.className = "hasil-item";
+      const fieldLabel = document.createElement("span");
+      fieldLabel.textContent = fieldName;
+      const value = document.createElement("strong");
+      value.textContent = fieldValue;
+      item.append(fieldLabel, value);
+      detail.appendChild(item);
+    });
+
+    const status = document.createElement("div");
+    status.className = "hasil-status";
+    status.textContent = "✓ HADIR";
+
+    const note = document.createElement("div");
+    note.className = "hasil-catatan";
+    note.textContent = "Pastikan nama peserta di atas sesuai dengan orang yang menunjukkan QR Code.";
+
+    body.append(label, nama, detail, status, note);
+    card.append(header, body);
+    statusBox.appendChild(card);
   }
 
   function validateSetup() {
@@ -190,21 +309,7 @@
       finished = true;
       cleanup();
       if (result && result.ok) {
-        const peserta = result.peserta || {};
-        const detail = [
-          "PRESENSI BERHASIL",
-          "",
-          "Nama       : " + (peserta.nama || "-"),
-          "Kelompok   : " + (peserta.kelompok || "-"),
-          "Kriteria   : " + (peserta.kriteria || "-"),
-          "Kegiatan   : " + (result.kegiatan || "-"),
-          "Tanggal    : " + (result.tanggal || "-"),
-          "Waktu      : " + (result.waktu || "-"),
-          "Status     : HADIR",
-          "",
-          result.message || "Kehadiran berhasil dicatat."
-        ].join("\\n");
-        setStatus(detail, "success");
+        tampilkanHasilBerhasil(result);
       } else {
         setStatus("TIDAK BERHASIL\\n" + (result && result.message || "QR tidak dapat diproses."), "error");
       }
