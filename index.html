@@ -21,9 +21,17 @@
     .sub { text-align: center; font-size: 13px; color: #64748b; margin: 0 0 15px; }
     #reader { width: 100%; overflow: hidden; border-radius: 10px; }
     #status {
-      min-height: 48px; margin: 12px 0; padding: 11px;
+      min-height: 48px; margin: 12px 0; padding: 13px;
       background: #f1f5f9; border-radius: 8px;
-      font-size: 14px; line-height: 1.45; white-space: pre-wrap;
+      font-size: 14px; line-height: 1.55; white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #status.success {
+      background: #eaf7ee; border: 1px solid #9bd2aa; color: #14532d;
+      font-weight: 600;
+    }
+    #status.error {
+      background: #fff1f1; border: 1px solid #efb0b0; color: #991b1b;
     }
     button {
       width: 100%; border: 0; border-radius: 8px; padding: 13px;
@@ -58,7 +66,11 @@
   let active = false;
   let processing = false;
 
-  function setStatus(message) { statusBox.textContent = message; }
+  function setStatus(message, kind) {
+    statusBox.textContent = message;
+    statusBox.classList.remove("success", "error");
+    if (kind) statusBox.classList.add(kind);
+  }
 
   function validateSetup() {
     if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec/.test(gasUrl)) {
@@ -178,9 +190,23 @@
       finished = true;
       cleanup();
       if (result && result.ok) {
-        setStatus("BERHASIL\n" + (result.message || "Kehadiran berhasil dicatat."));
+        const peserta = result.peserta || {};
+        const detail = [
+          "PRESENSI BERHASIL",
+          "",
+          "Nama       : " + (peserta.nama || "-"),
+          "Kelompok   : " + (peserta.kelompok || "-"),
+          "Kriteria   : " + (peserta.kriteria || "-"),
+          "Kegiatan   : " + (result.kegiatan || "-"),
+          "Tanggal    : " + (result.tanggal || "-"),
+          "Waktu      : " + (result.waktu || "-"),
+          "Status     : HADIR",
+          "",
+          result.message || "Kehadiran berhasil dicatat."
+        ].join("\\n");
+        setStatus(detail, "success");
       } else {
-        setStatus("TIDAK BERHASIL\n" + (result && result.message || "QR tidak dapat diproses."));
+        setStatus("TIDAK BERHASIL\\n" + (result && result.message || "QR tidak dapat diproses."), "error");
       }
       againButton.hidden = false;
       processing = false;
