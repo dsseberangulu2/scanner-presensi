@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#174ea6">
+  <title>Pemindai QR Presensi</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 14px; background: #f3f5f8;
+      color: #263238; font-family: Arial, sans-serif;
+    }
+    main {
+      max-width: 480px; margin: 0 auto; background: #fff;
+      padding: 18px; border-radius: 14px;
+      box-shadow: 0 2px 10px #00000012;
+    }
+    h1 { margin: 0 0 5px; font-size: 20px; color: #174ea6; text-align: center; }
+    .sub { text-align: center; font-size: 13px; color: #64748b; margin: 0 0 15px; }
+    #reader { width: 100%; overflow: hidden; border-radius: 10px; }
+    #status {
+      min-height: 48px; margin: 12px 0; padding: 11px;
+      background: #f1f5f9; border-radius: 8px;
+      font-size: 14px; line-height: 1.45; white-space: pre-wrap;
+    }
+    button {
+      width: 100%; border: 0; border-radius: 8px; padding: 13px;
+      background: #174ea6; color: #fff; font-weight: bold; font-size: 15px;
+      margin: 5px 0; cursor: pointer;
+    }
+    button.secondary { background: #64748b; }
+    button:disabled { opacity: .55; }
+    .note { color: #64748b; font-size: 11px; line-height: 1.45; text-align: center; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>PEMINDAI QR PRESENSI</h1>
+  <p class="sub">PT Pos Indonesia – Seberang Ulu 2</p>
+  <div id="reader"></div>
+  <div id="status">Memeriksa koneksi ke aplikasi presensi...</div>
+  <button id="startButton" type="button" onclick="startScanner()">MULAI SCAN</button>
+  <button id="stopButton" class="secondary" type="button" onclick="stopScanner()" hidden>HENTIKAN KAMERA</button>
+  <button id="againButton" type="button" onclick="startScanner()" hidden>SCAN PESERTA BERIKUTNYA</button>
+  <p class="note">Izinkan akses kamera saat diminta. Gunakan kamera belakang dan arahkan ke QR peserta.</p>
+</main>
+<script>
+  const params = new URLSearchParams(location.search);
+  const gasUrl = params.get("gas") || "";
+  const idKegiatan = params.get("idKegiatan") || "";
+  const statusBox = document.getElementById("status");
+  const startButton = document.getElementById("startButton");
+  const stopButton = document.getElementById("stopButton");
+  const againButton = document.getElementById("againButton");
+  let qrScanner = null;
+  let active = false;
+  let processing = false;
+
+  function setStatus(message) { statusBox.textContent = message; }
+
+  function validateSetup() {
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec/.test(gasUrl)) {
+      setStatus("Alamat Web App Google Apps Script tidak valid. Buka pemindai dari tombol di halaman Petugas, bukan dengan mengetik alamat sendiri.");
+      startButton.disabled = true;
+      return false;
+    }
+    if (!idKegiatan) {
+      setStatus("Kegiatan belum dipilih. Kembali ke halaman Petugas dan pilih kegiatan.");
+      startButton.disabled = true;
+      return false;
+    }
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus("Browser tidak mendukung kamera pada halaman ini. Pastikan halaman dibuka melalui HTTPS menggunakan Chrome.");
+      startButton.disabled = true;
+      return false;
+    }
+    if (typeof Html5Qrcode === "undefined") {
+      setStatus("Modul pemindai tidak berhasil dimuat. Periksa koneksi internet lalu muat ulang halaman.");
+      startButton.disabled = true;
+      return false;
+    }
+    setStatus("Siap. Tekan MULAI SCAN dan izinkan akses kamera.");
+    return true;
+  }
+
+  function explainCameraError(error) {
+    const name = String(error && error.name || "");
+    const message = String(error && error.message || error || "");
+    if (name === "NotAllowedError" || name === "PermissionDeniedError" || /permission|denied|not allowed/i.test(message)) {
+      return "Izin kamera ditolak oleh browser atau sistem HP. Buka Setelan HP → Aplikasi → Chrome → Izin → Kamera, pilih Izinkan. Periksa juga Setelan situs Chrome → Kamera. Setelah itu muat ulang halaman ini.";
+    }
+    if (name === "NotFoundError" || /no camera|device not found/i.test(message)) {
+      return "Kamera tidak ditemukan pada perangkat ini.";
+    }
+    if (name === "NotReadableError" || name === "TrackStartError") {
+      return "Kamera sedang digunakan aplikasi lain. Tutup aplikasi kamera/video lain, lalu coba kembali.";
+    }
+    if (name === "OverconstrainedError") {
+      return "Kamera belakang tidak tersedia. Coba gunakan kamera lain atau periksa perangkat.";
+    }
+    return "Kamera tidak dapat diaktifkan. Pastikan izin kamera Chrome aktif dan halaman menggunakan HTTPS. Detail: " + message;
+  }
+
+  async function startScanner() {
+    if (!validateSetup() || active || processing) return;
+    startButton.disabled = true;
+    setStatus("Meminta izin kamera... Pilih Izinkan jika browser menampilkan permintaan.");
+    try {
+      if (!qrScanner) qrScanner = new Html5Qrcode("reader");
+      await qrScanner.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 230, height: 230 } },
+        onQrDecoded,
+        () => {}
+      );
+      active = true;
+      startButton.hidden = true;
+      startButton.disabled = false;
+      stopButton.hidden = false;
+      againButton.hidden = true;
+      setStatus("Kamera aktif. Arahkan ke QR Code peserta.");
+    } catch (error) {
+      active = false;
+      startButton.hidden = false;
+      startButton.disabled = false;
+      stopButton.hidden = true;
+      setStatus(explainCameraError(error));
+      try { if (qrScanner) await qrScanner.clear(); } catch (_) {}
+      qrScanner = null;
+    }
+  }
+
+  async function stopScanner() {
+    if (qrScanner && active) {
+      try { await qrScanner.stop(); } catch (_) {}
+      try { await qrScanner.clear(); } catch (_) {}
+    }
+    active = false;
+    startButton.hidden = false;
+    startButton.disabled = false;
+    stopButton.hidden = true;
+    setStatus("Pemindaian dihentikan.");
+  }
+
+  async function onQrDecoded(decodedText) {
+    if (processing) return;
+    processing = true;
+    active = false;
+    try { if (qrScanner) await qrScanner.stop(); } catch (_) {}
+    try { if (qrScanner) await qrScanner.clear(); } catch (_) {}
+    qrScanner = null;
+    stopButton.hidden = true;
+    startButton.hidden = true;
+    setStatus("QR terbaca. Mengirim data ke aplikasi presensi...");
+
+    const callbackName = "presensiQrCallback_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+    const script = document.createElement("script");
+    let finished = false;
+    const timeout = setTimeout(() => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      setStatus("Tidak ada jawaban dari server. Periksa koneksi internet dan coba scan kembali.");
+      againButton.hidden = false;
+      processing = false;
+    }, 20000);
+
+    function cleanup() {
+      clearTimeout(timeout);
+      script.remove();
+      try { delete window[callbackName]; } catch (_) { window[callbackName] = undefined; }
+    }
+
+    window[callbackName] = function(result) {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      if (result && result.ok) {
+        setStatus("BERHASIL\n" + (result.message || "Kehadiran berhasil dicatat."));
+      } else {
+        setStatus("TIDAK BERHASIL\n" + (result && result.message || "QR tidak dapat diproses."));
+      }
+      againButton.hidden = false;
+      processing = false;
+    };
+
+    const endpoint = new URL(gasUrl);
+    endpoint.searchParams.set("action", "scanqr");
+    endpoint.searchParams.set("idKegiatan", idKegiatan);
+    endpoint.searchParams.set("payload", decodedText);
+    endpoint.searchParams.set("callback", callbackName);
+    script.onerror = function() {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      setStatus("Gagal menghubungi Web App Google Apps Script. Pastikan deployment dapat diakses oleh petugas.");
+      againButton.hidden = false;
+      processing = false;
+    };
+    script.src = endpoint.toString();
+    document.body.appendChild(script);
+  }
+
+  validateSetup();
+</script>
+</body>
+</html>
