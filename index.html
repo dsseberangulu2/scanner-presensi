@@ -78,6 +78,15 @@
       font-size: 11px; font-weight: 800;
     }
     .hasil-catatan { margin-top: 10px; color: #64748b; font-size: 11px; }
+    .konfirmasi-card {
+      border: 1px solid #f2c66d; border-radius: 13px;
+      background: #fffaf0; padding: 14px; margin-top: 10px;
+    }
+    .konfirmasi-judul { color: #92400e; font-size: 15px; font-weight: 800; }
+    .konfirmasi-nama { color: #174ea6; font-size: 20px; font-weight: 800; margin: 10px 0; overflow-wrap: anywhere; }
+    .konfirmasi-detail { color: #475569; font-size: 13px; line-height: 1.6; }
+    button.confirm { background: #15803d; }
+    button.cancel { background: #64748b; }
     @media(max-width:360px) {
       .hasil-detail { grid-template-columns: 1fr; }
       .hasil-nama { font-size: 19px; }
@@ -284,55 +293,152 @@
     qrScanner = null;
     stopButton.hidden = true;
     startButton.hidden = true;
-    setStatus("QR terbaca. Mengirim data ke aplikasi presensi...");
+    setStatus("QR terbaca. Memeriksa identitas peserta...");
 
-    const callbackName = "presensiQrCallback_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+    kirimPermintaanQr("scanqr", decodedText, function(result) {
+      if (result && result.ok && result.mode === "preview" && result.peserta) {
+        tampilkanKonfirmasiPeserta(result);
+      } else {
+        setStatus(
+          "TIDAK BERHASIL\n" +
+          (result && result.message || "QR tidak dapat diperiksa."),
+          "error"
+        );
+        againButton.hidden = false;
+        processing = false;
+      }
+    });
+  }
+
+  function kirimPermintaanQr(action, payload, selesai) {
+    const callbackName = "presensiQrCallback_" + Date.now() + "_" +
+      Math.floor(Math.random() * 100000);
     const script = document.createElement("script");
     let finished = false;
+
     const timeout = setTimeout(() => {
       if (finished) return;
       finished = true;
       cleanup();
-      setStatus("Tidak ada jawaban dari server. Periksa koneksi internet dan coba scan kembali.");
-      againButton.hidden = false;
-      processing = false;
+      selesai({
+        ok: false,
+        message: "Tidak ada jawaban dari server. Periksa koneksi internet."
+      });
     }, 20000);
 
     function cleanup() {
       clearTimeout(timeout);
       script.remove();
-      try { delete window[callbackName]; } catch (_) { window[callbackName] = undefined; }
+      try {
+        delete window[callbackName];
+      } catch (_) {
+        window[callbackName] = undefined;
+      }
     }
 
     window[callbackName] = function(result) {
       if (finished) return;
       finished = true;
       cleanup();
-      if (result && result.ok) {
-        tampilkanHasilBerhasil(result);
-      } else {
-        setStatus("TIDAK BERHASIL\\n" + (result && result.message || "QR tidak dapat diproses."), "error");
-      }
-      againButton.hidden = false;
-      processing = false;
+      selesai(result);
     };
 
     const endpoint = new URL(gasUrl);
-    endpoint.searchParams.set("action", "scanqr");
+    endpoint.searchParams.set("action", action);
     endpoint.searchParams.set("idKegiatan", idKegiatan);
-    endpoint.searchParams.set("payload", decodedText);
+    endpoint.searchParams.set("payload", payload);
     endpoint.searchParams.set("callback", callbackName);
+
     script.onerror = function() {
       if (finished) return;
       finished = true;
       cleanup();
-      setStatus("Gagal menghubungi Web App Google Apps Script. Pastikan deployment dapat diakses oleh petugas.");
-      againButton.hidden = false;
-      processing = false;
+      selesai({
+        ok: false,
+        message: "Gagal menghubungi Web App Google Apps Script. Periksa deployment dan koneksi internet."
+      });
     };
+
     script.src = endpoint.toString();
     document.body.appendChild(script);
   }
+
+  function tampilkanKonfirmasiPeserta(result) {
+    const peserta = result.peserta || {};
+    statusBox.replaceChildren();
+    statusBox.classList.remove("error", "success");
+
+    const card = document.createElement("section");
+    card.className = "konfirmasi-card";
+
+    const heading = document.createElement("div");
+    heading.className = "konfirmasi-judul";
+    heading.textContent = "PERIKSA IDENTITAS PESERTA";
+
+    const nama = document.createElement("div");
+    nama.className = "konfirmasi-nama";
+    nama.textContent = peserta.nama || "-";
+
+    const detail = document.createElement("div");
+    detail.className = "konfirmasi-detail";
+    detail.textContent =
+      "Kelompok: " + (peserta.kelompok || "-") +
+      "\nKriteria: " + (peserta.kriteria || "-");
+
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent =
+      "Pastikan nama dan kelompok sesuai dengan orang yang menunjukkan QR Code sebelum mencatat kehadiran.";
+
+    const confirmButton = document.createElement("button");
+    confirmButton.type = "button";
+    confirmButton.className = "confirm";
+    confirmButton.textContent = "KONFIRMASI HADIR";
+    confirmButton.onclick = function() {
+      confirmButton.disabled = true;
+      cancelButton.disabled = true;
+      setStatus("Mengirim konfirmasi dan menyimpan presensi...");
+
+      kirimPermintaanQr("confirmqr", currentQrPayload, function(saved) {
+        if (saved && saved.ok && saved.mode === "saved") {
+          tampilkanHasilBerhasil(saved);
+        } else {
+          setStatus(
+            "PRESENSI BELUM TERCATAT\n" +
+            (saved && saved.message || "Server tidak mengonfirmasi penyimpanan."),
+            "error"
+          );
+        }
+        againButton.hidden = false;
+        processing = false;
+      });
+    };
+
+    const cancelButton = document.createElement("button");
+    cancelButton.type = "button";
+    cancelButton.className = "cancel";
+    cancelButton.textContent = "BATAL / SCAN ULANG";
+    cancelButton.onclick = function() {
+      processing = false;
+      statusBox.replaceChildren();
+      statusBox.classList.remove("success", "error");
+      setStatus("Pemindaian dibatalkan. Silakan scan ulang.");
+      againButton.hidden = false;
+    };
+
+    card.append(heading, nama, detail, note, confirmButton, cancelButton);
+    statusBox.appendChild(card);
+  }
+
+  let currentQrPayload = "";
+
+  // Simpan isi QR yang sedang diperiksa agar tombol konfirmasi
+  // mengirim payload yang sama ke server.
+  const onQrDecodedOriginal = onQrDecoded;
+  onQrDecoded = async function(decodedText) {
+    currentQrPayload = decodedText;
+    return onQrDecodedOriginal(decodedText);
+  };
 
   validateSetup();
 </script>
