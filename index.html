@@ -78,15 +78,6 @@
       font-size: 11px; font-weight: 800;
     }
     .hasil-catatan { margin-top: 10px; color: #64748b; font-size: 11px; }
-    .konfirmasi-card {
-      border: 1px solid #f2c66d; border-radius: 13px;
-      background: #fffaf0; padding: 14px; margin-top: 10px;
-    }
-    .konfirmasi-judul { color: #92400e; font-size: 15px; font-weight: 800; }
-    .konfirmasi-nama { color: #174ea6; font-size: 20px; font-weight: 800; margin: 10px 0; overflow-wrap: anywhere; }
-    .konfirmasi-detail { color: #475569; font-size: 13px; line-height: 1.6; }
-    button.confirm { background: #15803d; }
-    button.cancel { background: #64748b; }
     @media(max-width:360px) {
       .hasil-detail { grid-template-columns: 1fr; }
       .hasil-nama { font-size: 19px; }
@@ -109,7 +100,7 @@
   <div id="status">Memeriksa koneksi ke aplikasi presensi...</div>
   <button id="startButton" type="button" onclick="startScanner()">MULAI SCAN</button>
   <button id="stopButton" class="secondary" type="button" onclick="stopScanner()" hidden>HENTIKAN KAMERA</button>
-  <button id="againButton" type="button" onclick="startScanner()" hidden>SCAN PESERTA BERIKUTNYA</button>
+  <button id="againButton" type="button" onclick="resetUntukScanBerikutnya(); startScanner()" hidden>SCAN PESERTA BERIKUTNYA</button>
   <p class="note">Izinkan akses kamera saat diminta. Gunakan kamera belakang dan arahkan ke QR peserta.</p>
 </main>
 <script>
@@ -130,6 +121,8 @@
     if (kind) statusBox.classList.add(kind);
   }
 
+  let pesertaMenungguKonfirmasi = null;
+
   function tampilkanHasilBerhasil(result) {
     const peserta = result.peserta || {};
     statusBox.replaceChildren();
@@ -138,66 +131,135 @@
 
     const card = document.createElement("section");
     card.className = "hasil-card";
+    card.style.borderColor = "#b7c9e8";
 
     const header = document.createElement("div");
     header.className = "hasil-header";
-
-    const check = document.createElement("div");
-    check.className = "hasil-check";
-    check.textContent = "✓";
-
-    const titleWrap = document.createElement("div");
+    header.style.background = "#eaf1fb";
+    header.style.color = "#174ea6";
     const title = document.createElement("div");
     title.className = "hasil-judul";
-    title.textContent = "PRESENSI BERHASIL";
-    const subtitle = document.createElement("div");
-    subtitle.className = "hasil-subjudul";
-    subtitle.textContent = "Identitas peserta berhasil diverifikasi dan dicatat.";
-    titleWrap.append(title, subtitle);
-    header.append(check, titleWrap);
+    title.textContent = "IDENTITAS PESERTA DITEMUKAN";
+    header.appendChild(title);
 
     const body = document.createElement("div");
     body.className = "hasil-body";
-
     const label = document.createElement("div");
     label.className = "hasil-nama-label";
-    label.textContent = "Peserta yang tercatat hadir";
+    label.textContent = "Periksa kesesuaian identitas";
     const nama = document.createElement("div");
     nama.className = "hasil-nama";
     nama.textContent = peserta.nama || "-";
 
     const detail = document.createElement("div");
     detail.className = "hasil-detail";
-    const fields = [
-      ["Kelompok", peserta.kelompok || "-"],
-      ["Kriteria", peserta.kriteria || "-"],
-      ["Kegiatan", result.kegiatan || "-"],
-      ["Tanggal", result.tanggal || "-"],
-      ["Waktu tercatat", result.waktu || "-"]
-    ];
-
-    fields.forEach(([fieldName, fieldValue]) => {
+    [["Kelompok", peserta.kelompok || "-"], ["Kriteria", peserta.kriteria || "-"], ["Jenis kelamin", peserta.jenisKelamin || "-"]].forEach(([k,v]) => {
       const item = document.createElement("div");
       item.className = "hasil-item";
-      const fieldLabel = document.createElement("span");
-      fieldLabel.textContent = fieldName;
-      const value = document.createElement("strong");
-      value.textContent = fieldValue;
-      item.append(fieldLabel, value);
-      detail.appendChild(item);
+      const span = document.createElement("span"); span.textContent = k;
+      const strong = document.createElement("strong"); strong.textContent = v;
+      item.append(span, strong); detail.appendChild(item);
     });
-
-    const status = document.createElement("div");
-    status.className = "hasil-status";
-    status.textContent = "✓ HADIR";
 
     const note = document.createElement("div");
     note.className = "hasil-catatan";
-    note.textContent = "Pastikan nama peserta di atas sesuai dengan orang yang menunjukkan QR Code.";
+    note.textContent = "Pastikan nama dan kelompok sesuai dengan orang yang menunjukkan QR. Kehadiran belum dicatat.";
 
-    body.append(label, nama, detail, status, note);
+    const statusLabel = document.createElement("label");
+    statusLabel.textContent = "Status kehadiran";
+    statusLabel.style.display = "block";
+    statusLabel.style.marginTop = "14px";
+    statusLabel.style.fontWeight = "bold";
+    const statusSelect = document.createElement("select");
+    statusSelect.id = "qrStatusSelect";
+    statusSelect.style.cssText = "width:100%;padding:11px;margin-top:6px;border:1px solid #cbd5e1;border-radius:8px;font-size:15px";
+    statusSelect.innerHTML = '<option value="HADIR">HADIR</option><option value="IZIN">IZIN</option>';
+
+    const reason = document.createElement("textarea");
+    reason.id = "qrReason";
+    reason.placeholder = "Keterangan izin (opsional)";
+    reason.rows = 2;
+    reason.style.cssText = "display:none;width:100%;padding:10px;margin-top:8px;border:1px solid #cbd5e1;border-radius:8px;font:14px Arial";
+    statusSelect.addEventListener("change", () => { reason.style.display = statusSelect.value === "IZIN" ? "block" : "none"; });
+
+    const confirm = document.createElement("button");
+    confirm.type = "button";
+    confirm.textContent = "KONFIRMASI & SIMPAN PRESENSI";
+    confirm.style.marginTop = "12px";
+    confirm.addEventListener("click", () => simpanHasilQR(peserta, statusSelect.value, reason.value, confirm));
+
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "secondary";
+    cancel.textContent = "BATAL / SCAN ULANG";
+    cancel.addEventListener("click", resetUntukScanBerikutnya);
+
+    body.append(label, nama, detail, note, statusLabel, statusSelect, reason, confirm, cancel);
     card.append(header, body);
     statusBox.appendChild(card);
+    pesertaMenungguKonfirmasi = peserta;
+  }
+
+  function panggilEndpoint(parameter, onResult, onError) {
+    const callbackName = "presensiQrCallback_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+    const script = document.createElement("script");
+    let finished = false;
+    const timeout = setTimeout(() => {
+      if (finished) return;
+      finished = true; cleanup(); onError("Tidak ada jawaban dari server dalam 20 detik.");
+    }, 20000);
+    function cleanup() {
+      clearTimeout(timeout); script.remove();
+      try { delete window[callbackName]; } catch (_) { window[callbackName] = undefined; }
+    }
+    window[callbackName] = result => {
+      if (finished) return;
+      finished = true; cleanup(); onResult(result);
+    };
+    const endpoint = new URL(gasUrl);
+    Object.keys(parameter).forEach(key => endpoint.searchParams.set(key, parameter[key]));
+    endpoint.searchParams.set("callback", callbackName);
+    script.onerror = () => {
+      if (finished) return;
+      finished = true; cleanup(); onError("Gagal menghubungi Web App Google Apps Script.");
+    };
+    script.src = endpoint.toString();
+    document.body.appendChild(script);
+  }
+
+  function simpanHasilQR(peserta, status, alasan, tombol) {
+    if (!peserta || !peserta.id) { setStatus("ID peserta tidak tersedia. Silakan scan ulang.", "error"); return; }
+    tombol.disabled = true;
+    tombol.textContent = "MENYIMPAN...";
+    panggilEndpoint({
+      action: "saveqr", idKegiatan: idKegiatan, idPeserta: peserta.id,
+      status: status, keteranganIzin: alasan || "", idPerangkat: "SCANNER-QR-EKSTERNAL"
+    }, result => {
+      if (result && result.ok && result.berhasil) {
+        setStatus("PRESENSI BERHASIL\nNama: " + (result.peserta?.nama || peserta.nama) +
+          "\nKelompok: " + (result.peserta?.kelompok || peserta.kelompok || "-") +
+          "\nStatus: " + (result.status || status) + "\nWaktu: " + (result.waktu || "-"), "success");
+        pesertaMenungguKonfirmasi = null;
+        againButton.hidden = false;
+        againButton.textContent = "SCAN PESERTA BERIKUTNYA";
+      } else {
+        setStatus("PRESENSI TIDAK BERHASIL\n" + (result && (result.message || result.pesan) || "Server menolak pencatatan."), "error");
+        tombol.disabled = false;
+        tombol.textContent = "COBA SIMPAN KEMBALI";
+      }
+    }, error => {
+      setStatus("PRESENSI TIDAK BERHASIL\n" + error, "error");
+      tombol.disabled = false;
+      tombol.textContent = "COBA SIMPAN KEMBALI";
+    });
+  }
+
+  function resetUntukScanBerikutnya() {
+    pesertaMenungguKonfirmasi = null;
+    statusBox.replaceChildren();
+    setStatus("Siap memindai peserta berikutnya.");
+    againButton.hidden = false;
+    startButton.hidden = true;
   }
 
   function validateSetup() {
@@ -295,150 +357,30 @@
     startButton.hidden = true;
     setStatus("QR terbaca. Memeriksa identitas peserta...");
 
-    kirimPermintaanQr("scanqr", decodedText, function(result) {
-      if (result && result.ok && result.mode === "preview" && result.peserta) {
-        tampilkanKonfirmasiPeserta(result);
-      } else {
-        setStatus(
-          "TIDAK BERHASIL\n" +
-          (result && result.message || "QR tidak dapat diperiksa."),
-          "error"
-        );
-        againButton.hidden = false;
-        processing = false;
+    panggilEndpoint({ action: "scanqr", idKegiatan: idKegiatan, payload: decodedText }, result => {
+      if (!result || !result.ok) {
+        setStatus("TIDAK BERHASIL\n" + (result && result.message || "Respons server tidak valid."), "error");
+        againButton.hidden = false; processing = false; return;
       }
+      if (!result.ditemukan) {
+        setStatus(result.pesan || "Peserta tidak ditemukan dalam database.", "error");
+        againButton.hidden = false; processing = false; return;
+      }
+      if (!result.diizinkan) {
+        setStatus(result.pesan || "Peserta tidak memenuhi kriteria kegiatan.", "error");
+        againButton.hidden = false; processing = false; return;
+      }
+      if (result.sudahDicatat) {
+        setStatus((result.pesan || "Peserta sudah tercatat.") + "\nTidak ada perubahan data yang dilakukan.", "error");
+        againButton.hidden = false; processing = false; return;
+      }
+      tampilkanHasilBerhasil(result);
+      processing = false;
+    }, error => {
+      setStatus("QR TIDAK DAPAT DIPERIKSA\n" + error, "error");
+      againButton.hidden = false; processing = false;
     });
   }
-
-  function kirimPermintaanQr(action, payload, selesai) {
-    const callbackName = "presensiQrCallback_" + Date.now() + "_" +
-      Math.floor(Math.random() * 100000);
-    const script = document.createElement("script");
-    let finished = false;
-
-    const timeout = setTimeout(() => {
-      if (finished) return;
-      finished = true;
-      cleanup();
-      selesai({
-        ok: false,
-        message: "Tidak ada jawaban dari server. Periksa koneksi internet."
-      });
-    }, 20000);
-
-    function cleanup() {
-      clearTimeout(timeout);
-      script.remove();
-      try {
-        delete window[callbackName];
-      } catch (_) {
-        window[callbackName] = undefined;
-      }
-    }
-
-    window[callbackName] = function(result) {
-      if (finished) return;
-      finished = true;
-      cleanup();
-      selesai(result);
-    };
-
-    const endpoint = new URL(gasUrl);
-    endpoint.searchParams.set("action", action);
-    endpoint.searchParams.set("idKegiatan", idKegiatan);
-    endpoint.searchParams.set("payload", payload);
-    endpoint.searchParams.set("callback", callbackName);
-
-    script.onerror = function() {
-      if (finished) return;
-      finished = true;
-      cleanup();
-      selesai({
-        ok: false,
-        message: "Gagal menghubungi Web App Google Apps Script. Periksa deployment dan koneksi internet."
-      });
-    };
-
-    script.src = endpoint.toString();
-    document.body.appendChild(script);
-  }
-
-  function tampilkanKonfirmasiPeserta(result) {
-    const peserta = result.peserta || {};
-    statusBox.replaceChildren();
-    statusBox.classList.remove("error", "success");
-
-    const card = document.createElement("section");
-    card.className = "konfirmasi-card";
-
-    const heading = document.createElement("div");
-    heading.className = "konfirmasi-judul";
-    heading.textContent = "PERIKSA IDENTITAS PESERTA";
-
-    const nama = document.createElement("div");
-    nama.className = "konfirmasi-nama";
-    nama.textContent = peserta.nama || "-";
-
-    const detail = document.createElement("div");
-    detail.className = "konfirmasi-detail";
-    detail.textContent =
-      "Kelompok: " + (peserta.kelompok || "-") +
-      "\nKriteria: " + (peserta.kriteria || "-");
-
-    const note = document.createElement("p");
-    note.className = "note";
-    note.textContent =
-      "Pastikan nama dan kelompok sesuai dengan orang yang menunjukkan QR Code sebelum mencatat kehadiran.";
-
-    const confirmButton = document.createElement("button");
-    confirmButton.type = "button";
-    confirmButton.className = "confirm";
-    confirmButton.textContent = "KONFIRMASI HADIR";
-    confirmButton.onclick = function() {
-      confirmButton.disabled = true;
-      cancelButton.disabled = true;
-      setStatus("Mengirim konfirmasi dan menyimpan presensi...");
-
-      kirimPermintaanQr("confirmqr", currentQrPayload, function(saved) {
-        if (saved && saved.ok && saved.mode === "saved") {
-          tampilkanHasilBerhasil(saved);
-        } else {
-          setStatus(
-            "PRESENSI BELUM TERCATAT\n" +
-            (saved && saved.message || "Server tidak mengonfirmasi penyimpanan."),
-            "error"
-          );
-        }
-        againButton.hidden = false;
-        processing = false;
-      });
-    };
-
-    const cancelButton = document.createElement("button");
-    cancelButton.type = "button";
-    cancelButton.className = "cancel";
-    cancelButton.textContent = "BATAL / SCAN ULANG";
-    cancelButton.onclick = function() {
-      processing = false;
-      statusBox.replaceChildren();
-      statusBox.classList.remove("success", "error");
-      setStatus("Pemindaian dibatalkan. Silakan scan ulang.");
-      againButton.hidden = false;
-    };
-
-    card.append(heading, nama, detail, note, confirmButton, cancelButton);
-    statusBox.appendChild(card);
-  }
-
-  let currentQrPayload = "";
-
-  // Simpan isi QR yang sedang diperiksa agar tombol konfirmasi
-  // mengirim payload yang sama ke server.
-  const onQrDecodedOriginal = onQrDecoded;
-  onQrDecoded = async function(decodedText) {
-    currentQrPayload = decodedText;
-    return onQrDecodedOriginal(decodedText);
-  };
 
   validateSetup();
 </script>
